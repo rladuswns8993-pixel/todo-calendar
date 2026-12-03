@@ -1,4 +1,4 @@
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig, MASTER_UID } from './firebase-config.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const LOCAL_KEY = 'todo-calendar-local-v1';
@@ -26,6 +26,7 @@ let lastToday = todayKey();
 let syncState = 'connecting';
 let backend = null;
 let editing = false, dirty = false, drag = null, suppressClick = false;
+let readOnly = false, isMaster = false, team = [], teamError = '', signupName = '';
 
 const SYNC_LABEL = {
   local: '이 기기에만 저장 중',
@@ -58,11 +59,15 @@ function localBackend(){
     update(id, patch){ const t = find(id); if (t){ Object.assign(t, patch); persist(); } },
     remove(id){ tasks = tasks.filter(x => x.id !== id); persist(); },
     clear(){ tasks = []; persist(); },
+    saveTheme(){},
+    view(){}, viewMe(){}, viewing(){ return null; }, setStatus(){},
     signOut: null,
   };
 }
 
-/* Firebase 설정 후: 로그인 + 클라우드 동기화 (오프라인에서도 동작) */
+/* Firebase 설정 후: 로그인 + 클라우드 동기화 (오프라인에서도 동작)
+   · 팀원: 가입 → 마스터 승인 후 사용, 자기 캘린더만 보고 씀
+   · 마스터: ☰ 메뉴로 팀원 승인과 팀원 캘린더 보기(보기 전용) */
 async function firebaseBackend(){
   const [{ initializeApp }, A, F] = await Promise.all([
     import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js'),
@@ -72,72 +77,173 @@ async function firebaseBackend(){
   const db = F.initializeFirestore(app, {
     localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
   });
-  let userId = null, unsub = null, noteUnsub = null;
-  const col = () => F.collection(db, 'users', userId, 'tasks');
-  const noteRef = () => F.doc(db, 'users', userId, 'meta', 'note');
+  let me = null, viewId = null, started = false;
+  let unsub = null, noteUnsub = null, memberUnsub = null, teamUnsub = null, prefsUnsub = null;
+  const myCol = () => F.collection(db, 'users', me.uid, 'tasks');
+  const noteRef = uid => F.doc(db, 'users', uid, 'meta', 'note');
+  const prefsRef = () => F.doc(db, 'users', me.uid, 'meta', 'prefs');
+  const memberRef = uid => F.doc(db, 'members', uid);
   const fail = e => { console.error(e); toast('저장하지 못했어요 (' + (e.code || e.message) + ')'); };
+  const off = f => { if (f) f(); return null; };
 
-  setupLogin(A, auth);
+  function stopData(){ unsub = off(unsub); noteUnsub = off(noteUnsub); }
 
-  A.onAuthStateChanged(auth, user => {
-    if (unsub){ unsub(); unsub = null; }
-    if (noteUnsub){ noteUnsub(); noteUnsub = null; }
-    if (!user){ userId = null; tasks = []; applyNote('', true); showLogin(true); return; }
-    userId = user.uid;
-    const backupKey = NOTE_BACKUP + userId;
-    const backup = () => { try { return localStorage.getItem(backupKey) || ''; } catch (e) { return ''; } };
-    noteUnsub = F.onSnapshot(noteRef(), snap => {
+  // 캘린더 데이터 구독: 내 것(쓰기 가능) 또는 마스터가 고른 팀원 것(보기 전용)
+  function watchData(uid){
+    flushNote();
+    stopData();
+    viewId = uid;
+    const mine = uid === me.uid;
+    setReadOnly(!mine, mine ? '' : memberName(uid));
+    tasks = []; applyNote('', true); syncState = 'connecting'; render();
+
+    const backupKey = NOTE_BACKUP + uid;
+    const backup = () => { if (!mine) return ''; try { return localStorage.getItem(backupKey) || ''; } catch (e) { return ''; } };
+    if (mine) noteBackupKey = backupKey;
+    setNoteStatus('');
+    noteUnsub = F.onSnapshot(noteRef(uid), snap => {
+      if (viewId !== uid) return;
       if (snap.exists()){
         const text = snap.data().text || '';
-        applyNote(text);
-        if (!snap.metadata.hasPendingWrites) try { localStorage.setItem(backupKey, text); } catch (e) {}
+        applyNote(text, !mine);
+        if (mine && !snap.metadata.hasPendingWrites) try { localStorage.setItem(backupKey, text); } catch (e) {}
       } else if (backup()){
         // 서버에 노트가 없는데 이 기기에 백업이 있으면 백업을 보여주고, 서버 응답이면 올려요
         applyNote(backup());
-        if (!snap.metadata.fromCache) F.setDoc(noteRef(), { text: backup(), updatedAt: Date.now() }).catch(() => {});
-      } else applyNote('');
+        if (!snap.metadata.fromCache) F.setDoc(noteRef(uid), { text: backup(), updatedAt: Date.now() }).catch(() => {});
+      } else applyNote('', !mine);
     }, e => {
       console.error(e);
-      applyNote(backup());
-      setNoteStatus('서버 연결 안 됨 · 이 기기에만 보관 중');
+      if (viewId !== uid) return;
+      applyNote(backup(), !mine);
+      setNoteStatus(mine ? '서버 연결 안 됨 · 이 기기에만 보관 중' : '노트를 볼 수 없어요');
     });
-    noteBackupKey = backupKey;
-    syncState = 'connecting';
-    showLogin(false);
-    unsub = F.onSnapshot(col(), { includeMetadataChanges: true }, snap => {
+    unsub = F.onSnapshot(F.collection(db, 'users', uid, 'tasks'), { includeMetadataChanges: true }, snap => {
+      if (viewId !== uid) return;
       tasks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       syncState = !navigator.onLine ? 'offline'
         : snap.metadata.hasPendingWrites ? 'pending'
         : snap.metadata.fromCache ? 'connecting' : 'ok';
       requestRender();
-    }, fail);
+    }, e => {
+      console.error(e);
+      toast(e.code === 'permission-denied' ? '캘린더를 볼 권한이 없어요' : '불러오지 못했어요 (' + (e.code || e.message) + ')');
+    });
+  }
+
+  function startApp(){
+    if (started) return;
+    started = true;
+    showScreen('app');
+    watchData(me.uid);
+    prefsUnsub = F.onSnapshot(prefsRef(), snap => {
+      if (snap.exists() && !snap.metadata.hasPendingWrites) applyTheme(snap.data().theme, true);
+    }, () => {});
+  }
+  function stopApp(){
+    if (started) flushNote();
+    started = false;
+    stopData(); prefsUnsub = off(prefsUnsub);
+    tasks = []; applyNote('', true);
+  }
+
+  // 마스터: 팀원 목록 실시간 구독
+  function watchTeam(){
+    teamUnsub = F.onSnapshot(F.collection(db, 'members'), snap => {
+      team = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+      teamError = '';
+      renderMenu();
+    }, e => {
+      console.error(e);
+      team = [];
+      teamError = e.code === 'permission-denied'
+        ? 'Firebase 보안 규칙을 새로 게시해야 팀원 목록이 보여요.'
+        : '팀원 목록을 불러오지 못했어요 (' + (e.code || e.message) + ')';
+      renderMenu();
+    });
+  }
+
+  setupLogin(A, auth);
+
+  A.onAuthStateChanged(auth, user => {
+    stopApp();
+    memberUnsub = off(memberUnsub); teamUnsub = off(teamUnsub);
+    team = []; teamError = ''; setMaster(false); closeMenu();
+    if (!user){ me = null; showScreen('login'); return; }
+    me = user;
+
+    if (user.uid === MASTER_UID){
+      setMaster(true);
+      startApp();
+      watchTeam();
+      return;
+    }
+
+    // 팀원: 승인 상태를 실시간으로 확인 (승인되면 바로 열리고, 막히면 바로 닫혀요)
+    showWait('loading', user.email);
+    memberUnsub = F.onSnapshot(memberRef(user.uid), snap => {
+      if (!snap.exists()){
+        stopApp();
+        showWait('pending', user.email);
+        if (!snap.metadata.fromCache){
+          const name = (signupName || user.email.split('@')[0]).slice(0, 20);
+          F.setDoc(memberRef(user.uid), { email: user.email, name, status: 'pending', createdAt: Date.now() })
+            .catch(e => { console.error(e); showWait('setup', user.email); });
+        }
+        return;
+      }
+      const st = snap.data().status;
+      if (st === 'approved') startApp();
+      else { stopApp(); showWait(st === 'rejected' ? 'rejected' : 'pending', user.email); }
+    }, e => {
+      console.error(e);
+      // 새 보안 규칙이 게시되기 전(예전 규칙)에는 승인 기록을 읽을 수 없어요 → 예전처럼 자기 캘린더만 쓰게 둬요.
+      // (새 규칙이 게시되면 승인 안 된 계정은 규칙에서 막혀요)
+      if (e.code === 'permission-denied') startApp();
+      else { stopApp(); showWait('setup', user.email); }
+    });
   });
 
   return {
     saveNote(text){
+      if (readOnly || !me) return;
       // 먼저 이 기기에 백업 → 서버가 저장을 확인해야 "저장됨"
       try { localStorage.setItem(noteBackupKey, text); } catch (e) {}
       setNoteStatus('이 기기에 저장됨 · 동기화 중…');
       const seq = ++noteSeq;
-      F.setDoc(noteRef(), { text, updatedAt: Date.now() })
-        .then(() => { if (seq === noteSeq) noteSaved(); })
+      F.setDoc(noteRef(me.uid), { text, updatedAt: Date.now() })
+        .then(() => { if (seq === noteSeq && !readOnly) noteSaved(); })
         .catch(e => {
           console.error(e);
-          if (seq === noteSeq) setNoteStatus('동기화 실패 · 이 기기에만 보관 중');
+          if (seq === noteSeq && !readOnly) setNoteStatus('동기화 실패 · 이 기기에만 보관 중');
           toast(e.code === 'permission-denied' ? '노트 동기화가 막혀 있어요. Firebase 보안 규칙을 게시해 주세요.' : '노트를 동기화하지 못했어요 (' + (e.code || e.message) + ')');
         });
     },
-    add(t){ const { id, ...data } = t; F.setDoc(F.doc(col(), id), data).catch(fail); },
-    update(id, patch){ F.updateDoc(F.doc(col(), id), patch).catch(fail); },
-    remove(id){ F.deleteDoc(F.doc(col(), id)).catch(fail); },
+    add(t){ if (readOnly) return; const { id, ...data } = t; F.setDoc(F.doc(myCol(), id), data).catch(fail); },
+    update(id, patch){ if (readOnly) return; F.updateDoc(F.doc(myCol(), id), patch).catch(fail); },
+    remove(id){ if (readOnly) return; F.deleteDoc(F.doc(myCol(), id)).catch(fail); },
     clear(){
+      if (readOnly) return;
       for (let i = 0; i < tasks.length; i += 400){
         const b = F.writeBatch(db);
-        tasks.slice(i, i + 400).forEach(t => b.delete(F.doc(col(), t.id)));
+        tasks.slice(i, i + 400).forEach(t => b.delete(F.doc(myCol(), t.id)));
         b.commit().catch(fail);
       }
     },
-    signOut(){ A.signOut(auth); },
+    saveTheme(theme){
+      if (!me || !started) return;
+      F.setDoc(prefsRef(), { theme, updatedAt: Date.now() }).catch(e => console.error(e));
+    },
+    view(uid){ if (me && started) watchData(uid); },
+    viewMe(){ if (me && started) watchData(me.uid); },
+    viewing(){ return viewId; },
+    setStatus(uid, status){
+      if (status !== 'approved' && viewId === uid) watchData(me.uid);
+      F.updateDoc(memberRef(uid), { status })
+        .then(() => toast(status === 'approved' ? '승인했어요' : '접근을 막았어요'))
+        .catch(e => { console.error(e); toast('변경하지 못했어요 (' + (e.code || e.message) + ')'); });
+    },
+    signOut(){ flushNote(); A.signOut(auth); },
   };
 }
 
@@ -161,6 +267,7 @@ function setupLogin(A, auth){
     $('loginBtn').textContent = signup ? '계정 만들기' : '로그인';
     $('modeBtn').textContent = signup ? '이미 계정이 있어요 · 로그인' : '처음이에요 · 계정 만들기';
     $('pw').autocomplete = signup ? 'new-password' : 'current-password';
+    $('name').hidden = !signup; $('name').required = signup;
     $('loginErr').textContent = '';
   };
   $('loginForm').onsubmit = async e => {
@@ -168,18 +275,87 @@ function setupLogin(A, auth){
     const email = $('email').value.trim(), pw = $('pw').value;
     $('loginBtn').disabled = true; $('loginErr').textContent = '';
     try {
-      if (signup) await A.createUserWithEmailAndPassword(auth, email, pw);
-      else await A.signInWithEmailAndPassword(auth, email, pw);
+      if (signup){
+        signupName = $('name').value.trim().slice(0, 20);
+        await A.createUserWithEmailAndPassword(auth, email, pw);
+      } else await A.signInWithEmailAndPassword(auth, email, pw);
       $('pw').value = '';
     } catch (err) {
       $('loginErr').textContent = AUTH_MSG[err.code] || ('로그인하지 못했어요 (' + err.code + ')');
     } finally { $('loginBtn').disabled = false; }
   };
 }
-function showLogin(on){
-  $('login').hidden = !on;
-  $('app').hidden = on;
-  if (!on) render();
+
+/* 화면 전환: 로그인 / 승인 대기 / 앱 */
+function showScreen(name){
+  $('login').hidden = name !== 'login';
+  $('wait').hidden = name !== 'wait';
+  $('app').hidden = name !== 'app';
+  if (name === 'app') render();
+}
+const WAIT_TEXT = {
+  loading: ['확인 중…', '잠시만 기다려 주세요.'],
+  pending: ['승인 대기 중', '가입 신청이 접수됐어요. 관리자가 승인하면 이 화면이 자동으로 캘린더로 바뀌어요.'],
+  rejected: ['사용 권한이 없어요', '이 계정은 아직 사용할 수 없어요. 관리자에게 문의해 주세요.'],
+  setup: ['준비 중이에요', '관리자가 팀 사용 설정을 아직 마치지 않았어요. 관리자에게 알려 주세요.'],
+};
+function showWait(kind, email){
+  const [t, m] = WAIT_TEXT[kind] || WAIT_TEXT.pending;
+  $('waitTitle').textContent = t;
+  $('waitMsg').textContent = m;
+  $('waitEmail').textContent = email || '';
+  showScreen('wait');
+}
+
+/* 마스터·보기 전용 상태 */
+function setMaster(on){
+  isMaster = on;
+  document.body.classList.toggle('is-master', on);
+  if (!on){ team = []; renderMenu(); }
+}
+function memberName(uid){
+  const m = team.find(x => x.uid === uid);
+  return m ? (m.name || m.email) : '팀원';
+}
+function setReadOnly(on, name){
+  readOnly = on;
+  document.body.classList.toggle('readonly', on);
+  $('viewBanner').hidden = !on;
+  $('viewName').textContent = name || '';
+  noteEl.contentEditable = on ? 'false' : 'true';
+  if (on){ $('addInput').blur(); noteEl.blur(); }
+  renderMenu();
+}
+
+/* ☰ 메뉴 (마스터 전용): 내 캘린더 · 팀원 캘린더 보기 · 가입 승인 */
+function openMenu(){ if (!isMaster) return; renderMenu(); $('menuWrap').hidden = false; }
+function closeMenu(){ $('menuWrap').hidden = true; }
+function renderMenu(){
+  const pending = team.filter(m => m.status === 'pending');
+  const approved = team.filter(m => m.status === 'approved');
+  const blocked = team.filter(m => m.status === 'rejected');
+  document.querySelectorAll('.menu-badge').forEach(b => { b.hidden = !pending.length; b.textContent = pending.length; });
+  if ($('menuWrap').hidden && !isMaster) return;
+  const viewing = backend && backend.viewing ? backend.viewing() : null;
+  const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'ko');
+  const who = m => `<span class="mi-txt"><b>${esc(m.name || m.email)}</b><small>${esc(m.email)}</small></span>`;
+  const row = (m, btns, viewable) => `<div class="mi${viewable && viewing === m.uid ? ' on' : ''}"${viewable ? ` data-act="view" data-uid="${esc(m.uid)}" role="button" tabindex="0"` : ''}>${who(m)}<span class="mi-btns">${btns}</span></div>`;
+  const btn = (uid, status, label, cls = '') => `<button class="mb ${cls}" data-act="member-status" data-uid="${esc(uid)}" data-status="${status}">${label}</button>`;
+  let h = `<div class="mi${!readOnly ? ' on' : ''}" data-act="view-me" role="button" tabindex="0"><span class="mi-txt"><b>내 캘린더</b><small>마스터</small></span></div>`;
+  if (teamError) h += `<p class="menu-err">${esc(teamError)}</p>`;
+  h += `<div class="menu-sec">팀원 <em>${approved.length}</em></div>`;
+  h += approved.length ? approved.sort(byName).map(m => row(m, btn(m.uid, 'rejected', '접근 막기', 'ghost'), true)).join('')
+    : `<p class="menu-empty">아직 승인된 팀원이 없어요</p>`;
+  if (pending.length){
+    h += `<div class="menu-sec">승인 대기 <em class="hot">${pending.length}</em></div>`;
+    h += pending.sort(byName).map(m => row(m, btn(m.uid, 'approved', '승인', 'pri') + btn(m.uid, 'rejected', '거절', 'ghost'))).join('');
+  }
+  if (blocked.length){
+    h += `<div class="menu-sec">막힌 계정 <em>${blocked.length}</em></div>`;
+    h += blocked.sort(byName).map(m => row(m, btn(m.uid, 'approved', '다시 승인', 'ghost'))).join('');
+  }
+  h += `<p class="menu-foot">팀원은 자기 캘린더만 볼 수 있어요. 팀원 캘린더는 보기만 할 수 있어요.</p>`;
+  $('menuBody').innerHTML = h;
 }
 
 /* ════════ 렌더 ════════ */
@@ -285,25 +461,39 @@ const isTouchUI = () => matchMedia('(hover: none)').matches;
 
 document.addEventListener('click', e => {
   if (suppressClick){ suppressClick = false; return; }
+  if (!e.target.closest('.theme')) $('themePop').hidden = true;     // 색상 창 바깥을 누르면 닫기
   if (!backend) return;
   const actEl = e.target.closest('[data-act]');
   const pillEl = e.target.closest('.pill[data-id]');
   const task = pillEl && find(pillEl.dataset.id);
   if (actEl){
     const a = actEl.dataset.act;
-    if (a === 'toggle' && task) backend.update(task.id, { done: !task.done });
-    else if (a === 'del' && task) backend.remove(task.id);
-    else if (a === 'to-today' && task) backend.update(task.id, { date: todayKey(), order: Date.now() });
-    else if (a === 'add') select(actEl.closest('.cell').dataset.date, true);
+    const write = !readOnly;                                         // 팀원 캘린더 보기 중에는 바꾸지 못해요
+    if (a === 'toggle' && task && write) backend.update(task.id, { done: !task.done });
+    else if (a === 'del' && task && write) backend.remove(task.id);
+    else if (a === 'to-today' && task && write) backend.update(task.id, { date: todayKey(), order: Date.now() });
+    else if (a === 'add') select(actEl.closest('.cell').dataset.date, write);
     else if (a === 'prev') shiftMonth(-1);
     else if (a === 'next') shiftMonth(1);
     else if (a === 'goto-today') select(todayKey());
     else if (a === 'logout'){ if (confirm('로그아웃할까요?')) backend.signOut(); }
-    else if (a === 'clear'){ if (confirm('모든 할 일을 지울까요? 되돌릴 수 없어요.')) backend.clear(); }
+    else if (a === 'logout-now') backend.signOut && backend.signOut();
+    else if (a === 'clear' && write){ if (confirm('모든 할 일을 지울까요? 되돌릴 수 없어요.')) backend.clear(); }
+    else if (a === 'theme') toggleThemePop();
+    else if (a === 'theme-pick') pickTheme(actEl.dataset.theme);
+    else if (a === 'menu') openMenu();
+    else if (a === 'menu-close') closeMenu();
+    else if (a === 'view'){ backend.view(actEl.dataset.uid); closeMenu(); }
+    else if (a === 'view-me'){ backend.viewMe(); closeMenu(); }
+    else if (a === 'member-status'){
+      const m = team.find(x => x.uid === actEl.dataset.uid), st = actEl.dataset.status;
+      const label = m ? (m.name || m.email) : '이 계정';
+      if (st === 'approved' || confirm(`${label} 님의 접근을 막을까요? 다시 승인하면 다시 쓸 수 있어요.`)) backend.setStatus(actEl.dataset.uid, st);
+    }
     return;
   }
   const tx = e.target.closest('.side .pill.lg .tx');
-  if (tx){ if (!tx.isContentEditable) startEdit(tx); return; }
+  if (tx){ if (!tx.isContentEditable && !readOnly) startEdit(tx); return; }
   const cell = e.target.closest('.cell[data-date]');
   if (cell) select(cell.dataset.date);
 });
@@ -311,7 +501,7 @@ document.addEventListener('click', e => {
 /* 추가: 폼 제출 방식 → PC Enter, 아이폰·안드로이드 키보드의 완료/리턴, 동그라미 버튼 모두 동작 */
 $('addForm').addEventListener('submit', e => {
   e.preventDefault();
-  if (!backend) return;
+  if (!backend || readOnly) return;
   const inp = $('addInput');
   const v = inp.value.trim().slice(0, MAX_TEXT);
   if (!v){ inp.focus(); return; }
@@ -446,6 +636,7 @@ function enterAction(e){
 }
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ closeMenu(); $('themePop').hidden = true; }
   if (!backend) return;
   if (e.target.id === 'addInput'){
     if (enterAction(e) === 'submit') $('addForm').requestSubmit();
@@ -456,7 +647,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') shiftMonth(-1);
   else if (e.key === 'ArrowRight') shiftMonth(1);
   else if (e.key === 't' || e.key === 'T') select(todayKey());
-  else if (e.key === 'n' || e.key === 'N'){ e.preventDefault(); $('addInput').focus(); }
+  else if ((e.key === 'n' || e.key === 'N') && !readOnly){ e.preventDefault(); $('addInput').focus(); }
 });
 
 /* 수정: 사이드바의 할 일 글자를 누르면 바로 수정 (끝내기: Enter 또는 다른 곳 클릭, 취소: Esc) */
@@ -486,7 +677,7 @@ function startEdit(tx){
 
 /* 드래그로 날짜 이동: 마우스는 바로, 터치는 길게 눌러서 */
 document.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !backend) return;
+  if (e.button !== 0 || !backend || readOnly) return;
   const p = e.target.closest('.pill[data-id]');
   if (!p || e.target.closest('[data-act]') || e.target.isContentEditable) return;
   const r = p.getBoundingClientRect();
@@ -614,6 +805,59 @@ setInterval(() => {
 addEventListener('online', () => { if (syncState === 'offline') syncState = 'connecting'; requestRender(); });
 addEventListener('offline', () => { if (syncState !== 'local') syncState = 'offline'; requestRender(); });
 
+/* ════════ 색상 테마 (10가지) ════════
+   배경은 차분한 어두운 톤을 유지하고, 색 계열만 살짝 입혀요. 사람마다 따로 저장돼요. */
+const THEME_KEY = 'todo-calendar-theme';
+const THEMES = [
+  { id: 'graphite', name: '그라파이트', h: 225, s: 12, bs: 4 },
+  { id: 'slate',    name: '슬레이트',   h: 212, s: 38, bs: 10 },
+  { id: 'blue',     name: '블루',       h: 218, s: 70, bs: 14 },
+  { id: 'indigo',   name: '인디고',     h: 238, s: 66, bs: 14 },
+  { id: 'purple',   name: '퍼플',       h: 268, s: 58, bs: 13 },
+  { id: 'pink',     name: '핑크',       h: 330, s: 62, bs: 12 },
+  { id: 'coral',    name: '코랄',       h: 8,   s: 70, bs: 11 },
+  { id: 'amber',    name: '앰버',       h: 36,  s: 72, bs: 11 },
+  { id: 'green',    name: '그린',       h: 140, s: 38, bs: 9 },
+  { id: 'teal',     name: '틸',         h: 176, s: 46, bs: 11 },
+];
+let themeId = 'graphite';
+function themeVars(t){
+  const { h, s, bs } = t, hs = (sat, l, a) => a == null ? `hsl(${h} ${sat}% ${l}%)` : `hsl(${h} ${sat}% ${l}% / ${a})`;
+  return {
+    '--bg': hs(bs, 9), '--side': hs(bs + 1, 7.5), '--cell': hs(bs, 11.8), '--cell-hover': hs(bs + 1, 13.6), '--cell-out': hs(bs, 9.8),
+    '--line': hs(bs, 16.4), '--line2': hs(bs, 24.5), '--pill': hs(bs + 1, 17.4), '--pill-hover': hs(bs + 1, 21), '--pill-done': hs(bs, 13),
+    '--accent': hs(s, 71), '--accent-soft': hs(s, 71, .38), '--drop': hs(bs + 8, 15.5),
+    '--today-bg': hs(Math.round(s * .75), 86), '--today-fg': hs(bs, 9),
+  };
+}
+function applyTheme(id, fromServer){
+  const t = THEMES.find(x => x.id === id) || THEMES[0];
+  themeId = t.id;
+  const root = document.documentElement;
+  Object.entries(themeVars(t)).forEach(([k, v]) => root.style.setProperty(k, v));
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || '#161618';
+  try { localStorage.setItem(THEME_KEY, t.id); } catch (e) {}
+  if (!$('themePop').hidden) renderThemePop();
+  return t;
+}
+function renderThemePop(){
+  $('themePop').innerHTML = `<div class="tp-h">색상</div><div class="tp-grid">`
+    + THEMES.map(t => `<button class="tp${t.id === themeId ? ' on' : ''}" data-act="theme-pick" data-theme="${t.id}" title="${t.name}">`
+      + `<i style="background:hsl(${t.h} ${t.s}% 71%)"></i><span>${t.name}</span></button>`).join('')
+    + `</div>`;
+}
+function toggleThemePop(){
+  const p = $('themePop');
+  if (p.hidden) renderThemePop();
+  p.hidden = !p.hidden;
+}
+function pickTheme(id){
+  const t = applyTheme(id);
+  if (backend && backend.saveTheme) backend.saveTheme(t.id);
+}
+try { applyTheme(localStorage.getItem(THEME_KEY) || 'graphite'); } catch (e) { applyTheme('graphite'); }
+
 /* ════════ 시작 ════════ */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
   navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -621,12 +865,14 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 // 개발용: 내 PC(localhost)에서 ?local 을 붙이면 Firebase 없이 화면만 테스트
 const devLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('local');
 const configured = !devLocal && firebaseConfig && firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('YOUR');
+// 개발용(내 PC ?local 에서만): 화면 점검용 손잡이
+if (devLocal) window.__dev = { setMaster, setReadOnly, renderMenu, showWait, showScreen, setTeam: t => { team = t; renderMenu(); } };
 (async () => {
-  if (!configured){ backend = localBackend(); showLogin(false); return; }
+  if (!configured){ backend = localBackend(); showScreen('app'); return; }
   try { backend = await firebaseBackend(); }
   catch (e) {
     console.error(e);
-    showLogin(true);
+    showScreen('login');
     $('loginErr').textContent = '서버에 연결하지 못했어요. 인터넷 연결 후 다시 열어 주세요.';
     $('loginBtn').disabled = true;
   }

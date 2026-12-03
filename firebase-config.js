@@ -9,3 +9,7 @@ export const firebaseConfig = {
   messagingSenderId: "866472519151",
   appId: "1:866472519151:web:b6c569009f122e87c4021a",
 };
+
+// 마스터(관리자) 계정의 사용자 UID — Firebase 콘솔 → Authentication → 사용자 목록의 "사용자 UID"와 같아야 해요.
+// 화면에서 ☰ 메뉴를 보여줄지 정하는 데만 쓰고, 실제 권한은 firestore.rules 의 같은 값이 지켜요.
+export const MASTER_UID = "tLc8qoEzcTSxD11PR3TcvtmTdbs2";
