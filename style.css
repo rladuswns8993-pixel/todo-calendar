@@ -4,7 +4,7 @@
   --text:#e4e4e7; --muted:#8c8c94; --faint:#5d5d65;
   --accent:#aab2be; --accent-soft:rgba(170,178,190,.38); --drop:#23262b;
   --today-bg:#d8dbe0; --today-fg:#161618;
-  --strong:#f1f2f4; --danger:#d6a3a3; --toast:#2a2a2f; --toast-fg:#e4e4e7; --shadow:rgba(0,0,0,.55);
+  --strong:#f1f2f4; --danger:#d6a3a3; --toast:#2a2a2f; --toast-fg:#e4e4e7; --shadow:rgba(0,0,0,.55); --imp:#f26b6b;
   --rowh:108px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -105,6 +105,7 @@ main{display:flex;flex-direction:column;min-width:0;overflow:auto}
 .dots{display:none;gap:3px;justify-content:center;flex-wrap:wrap}
 .dots i{width:5px;height:5px;border-radius:50%;background:var(--muted)}
 .dots i.d{background:var(--line2)}
+.dots i.imp{background:var(--imp)}
 
 /* ── 할 일 박스 ── */
 .pill{display:flex;align-items:center;gap:7px;padding:4px 10px 4px 6px;border-radius:999px;background:var(--pill);border:1px solid transparent;font-size:12px;line-height:1.35;color:var(--text);cursor:grab;white-space:nowrap;min-width:0;max-width:100%;width:fit-content;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:background .15s,border-color .15s}
@@ -116,6 +117,14 @@ main{display:flex;flex-direction:column;min-width:0;overflow:auto}
 .pill.done .tx{text-decoration:line-through;text-decoration-color:var(--faint);color:var(--faint)}
 .pill.done .cb{background:var(--accent);border-color:var(--accent)}
 .pill.done .cb::after{content:"";width:3px;height:6px;border:solid var(--bg);border-width:0 1.6px 1.6px 0;transform:translateY(-1px) rotate(45deg)}
+/* 중요 표시: 빨간 동그라미 + 빨간 굵은 글씨 */
+.pill.imp .cb{border:2px solid var(--imp)}
+.pill.imp .tx{color:var(--imp);font-weight:700}
+.pill.imp.done .cb{background:var(--imp);border-color:var(--imp)}
+.pill.imp.done .tx{color:var(--faint);font-weight:600}
+.pill .act.imp-btn{padding:3px 5px}
+.act.imp-btn i{display:block;width:11px;height:11px;border-radius:50%;border:2px solid var(--imp)}
+.act.imp-btn.on i{background:var(--imp)}
 .pill.ghost{background:transparent;border:1px dashed var(--line2)}
 .pill.ghost>*{visibility:hidden}
 .pill.lifted{background:var(--pill-hover);border-color:var(--accent-soft);box-shadow:0 12px 30px var(--shadow);transform:rotate(-2deg)}

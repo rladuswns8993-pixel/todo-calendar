@@ -417,7 +417,7 @@ function requestRender(){
 function render(){ dirty = false; renderGrid(); renderSide(); }
 
 function pillHTML(t, o = {}){
-  return `<div class="pill${t.done ? ' done' : ''}${o.lg ? ' lg' : ''}" data-id="${esc(t.id)}">`
+  return `<div class="pill${t.done ? ' done' : ''}${t.imp ? ' imp' : ''}${o.lg ? ' lg' : ''}" data-id="${esc(t.id)}">`
     + `<span class="cb" data-act="toggle" title="완료 체크"></span>`
     + `<span class="tx">${esc(t.text)}</span>`
     + (o.tag ? `<span class="tag">${o.tag}</span>` : '')
@@ -440,7 +440,7 @@ function renderGrid(){
     if (k === sel) cls.push('sel');
     let items = list.map(x => pillHTML(x)).join('');
     if (list.length) items += `<div class="more" hidden></div>`;
-    const dots = list.slice(0, 4).map(x => `<i class="${x.done ? 'd' : ''}"></i>`).join('');
+    const dots = list.slice(0, 4).map(x => `<i class="${x.done ? 'd' : x.imp ? 'imp' : ''}"></i>`).join('');
     const left = list.filter(x => !x.done).length;
     h += `<div class="${cls.join(' ')}" data-date="${k}"><div class="dn"><b>${d.getDate()}</b>`
       + (left ? `<span class="left" title="${left}개 남음">${left}<small>개 남음</small></span>` : '')
@@ -483,16 +483,18 @@ function renderSide(){
   const list = byDate(sel), done = list.filter(x => x.done).length;
   const late = tasks.filter(x => !x.done && x.date < t).sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
   const del = `<button class="act x" data-act="del" title="삭제">×</button>`;
+  // 빨간 동그라미 버튼: 누르면 중요 표시 / 다시 누르면 해제
+  const imp = x => `<button class="act imp-btn${x.imp ? ' on' : ''}" data-act="imp" title="${x.imp ? '중요 해제' : '중요 표시'}" aria-label="${x.imp ? '중요 해제' : '중요 표시'}"><i></i></button>`;
 
   // 입력칸(addForm)은 index.html에 고정돼 있고 다시 그리지 않아요 → 동기화 중에도 키보드·입력 내용 유지
   $('sideHead').innerHTML = `<h2>${title}</h2><div class="sub">${sub}</div>`
     + (list.length ? `<div class="prog"><span><i style="width:${Math.round(done / list.length * 100)}%"></i></span>${done} / ${list.length}</div>` : '');
   $('daySec').dataset.date = sel;
   $('dayCnt').textContent = list.length;
-  $('dayList').innerHTML = list.map(x => pillHTML(x, { lg: 1, actions: del })).join('');
+  $('dayList').innerHTML = list.map(x => pillHTML(x, { lg: 1, actions: imp(x) + del })).join('');
   $('lateCnt').textContent = late.length;
   $('lateList').innerHTML = late.length
-    ? late.map(x => pillHTML(x, { lg: 1, tag: md(x.date), actions: `<button class="act" data-act="to-today" title="오늘로 옮기기">오늘로</button>` })).join('')
+    ? late.map(x => pillHTML(x, { lg: 1, tag: md(x.date), actions: imp(x) + `<button class="act" data-act="to-today" title="오늘로 옮기기">오늘로</button>` })).join('')
     : `<div class="empty">밀린 일이 없어요</div>`;
   $('sideFoot').innerHTML = `<span class="sync s-${syncState}">${SYNC_LABEL[syncState]}</span>`
     + `<span>${backend && backend.signOut ? `<button data-act="logout">로그아웃</button>` : ''}<button data-act="clear">모두 지우기</button></span>`;
@@ -522,6 +524,7 @@ document.addEventListener('click', e => {
     const write = !readOnly;                                         // 팀원 캘린더 보기 중에는 바꾸지 못해요
     if (a === 'toggle' && task && write) backend.update(task.id, { done: !task.done });
     else if (a === 'del' && task && write) backend.remove(task.id);
+    else if (a === 'imp' && task && write) backend.update(task.id, { imp: !task.imp });
     else if (a === 'to-today' && task && write) backend.update(task.id, { date: todayKey(), order: Date.now() });
     else if (a === 'add') select(actEl.closest('.cell').dataset.date, write);
     else if (a === 'prev') shiftMonth(-1);
@@ -887,7 +890,7 @@ function themeVars(t, bg){
     '--accent': hs(s, 71), '--accent-soft': hs(s, 71, .38), '--drop': hs(bs + 8, 15.5),
     '--today-bg': hs(Math.round(s * .75), 86), '--today-fg': hs(bs, 9),
     '--text': '#e4e4e7', '--muted': '#8c8c94', '--faint': '#5d5d65', '--strong': '#f1f2f4',
-    '--danger': '#d6a3a3', '--toast': '#2a2a2f', '--toast-fg': '#e4e4e7', '--shadow': 'rgba(0,0,0,.55)', '--scheme': 'dark',
+    '--danger': '#d6a3a3', '--toast': '#2a2a2f', '--toast-fg': '#e4e4e7', '--shadow': 'rgba(0,0,0,.55)', '--imp': '#f26b6b', '--scheme': 'dark',
   };
   // 밝은 배경: 흰색은 거의 무채색, 연한 색은 고른 색 계열을 조금 더 입혀요
   const soft = bg === 'soft', tint = soft ? Math.min(bs * 3 + 10, 45) : Math.round(bs * 1.5);
@@ -902,7 +905,7 @@ function themeVars(t, bg){
     '--accent': hs(as, 44), '--accent-soft': hs(as, 44, .35), '--drop': hs(as, 92),
     '--today-bg': hs(Math.round(Math.max(s, 14) * .8), 30), '--today-fg': '#ffffff',
     '--text': hs(Math.min(bs, 14), 13), '--muted': hs(Math.min(bs, 10), 42), '--faint': hs(Math.min(bs, 8), 63), '--strong': hs(Math.min(bs, 14), 5),
-    '--danger': '#b4474a', '--toast': hs(Math.min(bs, 14), 16), '--toast-fg': '#f4f4f5', '--shadow': 'rgba(20,22,40,.16)', '--scheme': 'light',
+    '--danger': '#b4474a', '--toast': hs(Math.min(bs, 14), 16), '--toast-fg': '#f4f4f5', '--shadow': 'rgba(20,22,40,.16)', '--imp': '#d92d2d', '--scheme': 'light',
   };
 }
 function applyTheme(value, fromServer){
