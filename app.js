@@ -147,19 +147,76 @@ async function firebaseBackend(){
     tasks = []; applyNote('', true);
   }
 
-  // 마스터: 팀원 목록 실시간 구독
+  // 마스터: 팀원 목록 실시간 구독 (끊기면 잠시 후 다시 연결)
+  let teamRetry = null, seenPending = null;
   function watchTeam(){
+    clearTimeout(teamRetry);
+    teamUnsub = off(teamUnsub);
+    const uid = me && me.uid;
     teamUnsub = F.onSnapshot(F.collection(db, 'members'), snap => {
       team = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
       teamError = '';
+      const pending = team.filter(m => m.status === 'pending');
+      if (seenPending){
+        const fresh = pending.filter(m => !seenPending.has(m.uid));
+        if (fresh.length) toast(`새 가입 신청: ${fresh.map(m => m.name || m.email).join(', ')} · ☰ 메뉴에서 승인해 주세요`);
+      } else if (pending.length && !snap.metadata.fromCache) toast(`승인 대기 중인 가입 신청이 ${pending.length}건 있어요 · ☰ 메뉴`);
+      if (!snap.metadata.fromCache || seenPending) seenPending = new Set(pending.map(m => m.uid));
       renderMenu();
     }, e => {
       console.error(e);
-      team = [];
+      teamUnsub = null;
       teamError = e.code === 'permission-denied'
         ? 'Firebase 보안 규칙을 새로 게시해야 팀원 목록이 보여요.'
-        : '팀원 목록을 불러오지 못했어요 (' + (e.code || e.message) + ')';
+        : '팀원 목록을 불러오지 못했어요 (' + (e.code || e.message) + ') · 다시 연결하는 중…';
       renderMenu();
+      teamRetry = setTimeout(() => { if (me && me.uid === uid && isMaster) watchTeam(); }, 15000);
+    });
+  }
+
+  // 팀원: 가입 신청 기록 만들기 (로그인 토큰의 이메일을 그대로 써서 보안 규칙과 정확히 맞춰요)
+  let joining = false, joinError = '';
+  async function requestJoin(user){
+    joining = true; joinError = '';
+    try {
+      const tok = await user.getIdTokenResult();
+      const email = tok.claims.email || user.email;
+      const name = (signupName || email.split('@')[0]).slice(0, 20);
+      await F.setDoc(memberRef(user.uid), { email, name, status: 'pending', createdAt: Date.now() });
+    } catch (e) {
+      console.error(e);
+      joinError = e.code || e.message || 'unknown';
+      if (me === user){
+        showWait('setup', user.email, joinError);
+        // 잠깐의 연결 문제일 수 있으니 30초 뒤 다시 확인해요
+        memberRetry = setTimeout(() => { if (me === user){ joinError = ''; watchMember(user); } }, 30000);
+      }
+    } finally { joining = false; }
+  }
+
+  // 팀원: 승인 상태를 실시간으로 확인 (승인되면 바로 열리고, 막히면 바로 닫혀요)
+  let memberRetry = null;
+  function watchMember(user){
+    clearTimeout(memberRetry);
+    memberUnsub = off(memberUnsub);
+    memberUnsub = F.onSnapshot(memberRef(user.uid), snap => {
+      if (!snap.exists()){
+        stopApp();
+        if (joinError) { showWait('setup', user.email, joinError); return; }
+        showWait('pending', user.email);
+        if (!snap.metadata.fromCache && !joining) requestJoin(user);
+        return;
+      }
+      joinError = '';
+      const st = snap.data().status;
+      if (st === 'approved') startApp();
+      else { stopApp(); showWait(st === 'rejected' ? 'rejected' : 'pending', user.email); }
+    }, e => {
+      console.error(e);
+      memberUnsub = null;
+      stopApp();
+      showWait('setup', user.email, e.code || e.message);
+      memberRetry = setTimeout(() => { if (me === user) watchMember(user); }, 15000);
     });
   }
 
@@ -168,6 +225,8 @@ async function firebaseBackend(){
   A.onAuthStateChanged(auth, user => {
     stopApp();
     memberUnsub = off(memberUnsub); teamUnsub = off(teamUnsub);
+    clearTimeout(teamRetry); clearTimeout(memberRetry);
+    seenPending = null; joinError = '';
     team = []; teamError = ''; setMaster(false); closeMenu();
     if (!user){ me = null; showScreen('login'); return; }
     me = user;
@@ -181,27 +240,7 @@ async function firebaseBackend(){
 
     // 팀원: 승인 상태를 실시간으로 확인 (승인되면 바로 열리고, 막히면 바로 닫혀요)
     showWait('loading', user.email);
-    memberUnsub = F.onSnapshot(memberRef(user.uid), snap => {
-      if (!snap.exists()){
-        stopApp();
-        showWait('pending', user.email);
-        if (!snap.metadata.fromCache){
-          const name = (signupName || user.email.split('@')[0]).slice(0, 20);
-          F.setDoc(memberRef(user.uid), { email: user.email, name, status: 'pending', createdAt: Date.now() })
-            .catch(e => { console.error(e); showWait('setup', user.email); });
-        }
-        return;
-      }
-      const st = snap.data().status;
-      if (st === 'approved') startApp();
-      else { stopApp(); showWait(st === 'rejected' ? 'rejected' : 'pending', user.email); }
-    }, e => {
-      console.error(e);
-      // 새 보안 규칙이 게시되기 전(예전 규칙)에는 승인 기록을 읽을 수 없어요 → 예전처럼 자기 캘린더만 쓰게 둬요.
-      // (새 규칙이 게시되면 승인 안 된 계정은 규칙에서 막혀요)
-      if (e.code === 'permission-denied') startApp();
-      else { stopApp(); showWait('setup', user.email); }
-    });
+    watchMember(user);
   });
 
   return {
@@ -299,10 +338,10 @@ const WAIT_TEXT = {
   rejected: ['사용 권한이 없어요', '이 계정은 아직 사용할 수 없어요. 관리자에게 문의해 주세요.'],
   setup: ['준비 중이에요', '관리자가 팀 사용 설정을 아직 마치지 않았어요. 관리자에게 알려 주세요.'],
 };
-function showWait(kind, email){
+function showWait(kind, email, code){
   const [t, m] = WAIT_TEXT[kind] || WAIT_TEXT.pending;
   $('waitTitle').textContent = t;
-  $('waitMsg').textContent = m;
+  $('waitMsg').textContent = code ? `${m} (오류: ${code})` : m;
   $('waitEmail').textContent = email || '';
   showScreen('wait');
 }
@@ -327,6 +366,18 @@ function setReadOnly(on, name){
   renderMenu();
 }
 
+/* 알림 표시: ☰ 버튼의 빨간 숫자 + 브라우저 탭 제목 + (설치한 앱이면) 앱 아이콘 숫자 */
+const BASE_TITLE = document.title;
+function setAlert(n){
+  document.querySelectorAll('.menu-badge').forEach(b => { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; });
+  document.querySelectorAll('.menu-btn').forEach(b => b.classList.toggle('alert', !!n));
+  document.title = n ? `(${n}) ${BASE_TITLE}` : BASE_TITLE;
+  try {
+    if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {});
+    else if (!n && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch (e) {}
+}
+
 /* ☰ 메뉴 (마스터 전용): 내 캘린더 · 팀원 캘린더 보기 · 가입 승인 */
 function openMenu(){ if (!isMaster) return; renderMenu(); $('menuWrap').hidden = false; }
 function closeMenu(){ $('menuWrap').hidden = true; }
@@ -334,7 +385,7 @@ function renderMenu(){
   const pending = team.filter(m => m.status === 'pending');
   const approved = team.filter(m => m.status === 'approved');
   const blocked = team.filter(m => m.status === 'rejected');
-  document.querySelectorAll('.menu-badge').forEach(b => { b.hidden = !pending.length; b.textContent = pending.length; });
+  setAlert(isMaster ? pending.length : 0);
   if ($('menuWrap').hidden && !isMaster) return;
   const viewing = backend && backend.viewing ? backend.viewing() : null;
   const byName = (a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'ko');
@@ -343,13 +394,13 @@ function renderMenu(){
   const btn = (uid, status, label, cls = '') => `<button class="mb ${cls}" data-act="member-status" data-uid="${esc(uid)}" data-status="${status}">${label}</button>`;
   let h = `<div class="mi${!readOnly ? ' on' : ''}" data-act="view-me" role="button" tabindex="0"><span class="mi-txt"><b>내 캘린더</b><small>마스터</small></span></div>`;
   if (teamError) h += `<p class="menu-err">${esc(teamError)}</p>`;
-  h += `<div class="menu-sec">팀원 <em>${approved.length}</em></div>`;
-  h += approved.length ? approved.sort(byName).map(m => row(m, btn(m.uid, 'rejected', '접근 막기', 'ghost'), true)).join('')
-    : `<p class="menu-empty">아직 승인된 팀원이 없어요</p>`;
   if (pending.length){
     h += `<div class="menu-sec">승인 대기 <em class="hot">${pending.length}</em></div>`;
     h += pending.sort(byName).map(m => row(m, btn(m.uid, 'approved', '승인', 'pri') + btn(m.uid, 'rejected', '거절', 'ghost'))).join('');
   }
+  h += `<div class="menu-sec">팀원 <em>${approved.length}</em></div>`;
+  h += approved.length ? approved.sort(byName).map(m => row(m, btn(m.uid, 'rejected', '접근 막기', 'ghost'), true)).join('')
+    : `<p class="menu-empty">아직 승인된 팀원이 없어요</p>`;
   if (blocked.length){
     h += `<div class="menu-sec">막힌 계정 <em>${blocked.length}</em></div>`;
     h += blocked.sort(byName).map(m => row(m, btn(m.uid, 'approved', '다시 승인', 'ghost'))).join('');
