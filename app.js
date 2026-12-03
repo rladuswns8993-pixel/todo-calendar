@@ -15,6 +15,21 @@ const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y
 const todayKey = () => fmt(new Date());
 const md = s => { const d = parse(s); return `${d.getMonth()+1}/${d.getDate()}`; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+/* 팀원 매일 할 일 (평일만). id를 날짜로 고정해서 여러 기기에서 열어도 한 번만 생겨요.
+   출근은 그날 목록 맨 위, 퇴근은 미완료 중 맨 아래에 오도록 order를 정해요. */
+const DAILY_SEEN = 'todo-calendar-daily-';
+const DAILY = [
+  { key: 'in',  text: '출근-업무일지', order: start => start },
+  { key: 'out', text: '퇴근-업무일지', order: start => start + 864e5 - 1 },
+];
+function dailyMissing(list, now){
+  const day = now.getDay();
+  if (day === 0 || day === 6) return [];
+  const k = fmt(now), start = parse(k).getTime();
+  return DAILY.map(d => ({ id: `daily-${k}-${d.key}`, text: d.text, date: k, done: false, order: d.order(start) }))
+    .filter(t => !list.some(x => x.id === t.id));
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $ = id => document.getElementById(id);
 
@@ -124,12 +139,28 @@ async function firebaseBackend(){
       syncState = !navigator.onLine ? 'offline'
         : snap.metadata.hasPendingWrites ? 'pending'
         : snap.metadata.fromCache ? 'connecting' : 'ok';
+      if (mine) { serverSynced = !snap.metadata.fromCache; ensureDaily(); }
       requestRender();
     }, e => {
       console.error(e);
       toast(e.code === 'permission-denied' ? '캘린더를 볼 권한이 없어요' : '불러오지 못했어요 (' + (e.code || e.message) + ')');
     });
   }
+
+  // 팀원(관리자 제외): 평일마다 "출근-업무일지"·"퇴근-업무일지"를 자동으로 넣어요.
+  // 서버 목록을 받은 뒤에만, 기기마다 하루 한 번만 확인해요 → 지운 항목이 계속 되살아나지 않아요.
+  let serverSynced = false;
+  function ensureDaily(){
+    if (!me || isMaster || !started || viewId !== me.uid || !serverSynced) return;
+    const k = todayKey(), seenKey = DAILY_SEEN + me.uid;
+    try { if (localStorage.getItem(seenKey) === k) return; } catch (e) {}
+    const add = dailyMissing(tasks, new Date());
+    try { localStorage.setItem(seenKey, k); } catch (e) {}
+    add.forEach(({ id, ...data }) => F.setDoc(F.doc(myCol(), id), data).catch(fail));
+  }
+  // 앱을 켜 둔 채 날짜가 바뀌어도 챙기도록: 화면으로 돌아올 때와 10분마다 확인
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureDaily(); });
+  setInterval(ensureDaily, 10 * 60 * 1000);
 
   function startApp(){
     if (started) return;
@@ -959,7 +990,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 const devLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('local');
 const configured = !devLocal && firebaseConfig && firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('YOUR');
 // 개발용(내 PC ?local 에서만): 화면 점검용 손잡이
-if (devLocal) window.__dev = { setMaster, setReadOnly, renderMenu, showWait, showScreen, setTeam: t => { team = t; renderMenu(); } };
+if (devLocal) window.__dev = { dailyMissing, setMaster, setReadOnly, renderMenu, showWait, showScreen, setTeam: t => { team = t; renderMenu(); } };
 (async () => {
   if (!configured){ backend = localBackend(); showScreen('app'); return; }
   try { backend = await firebaseBackend(); }
