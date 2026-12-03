@@ -4,6 +4,7 @@
   --text:#e4e4e7; --muted:#8c8c94; --faint:#5d5d65;
   --accent:#aab2be; --accent-soft:rgba(170,178,190,.38); --drop:#23262b;
   --today-bg:#d8dbe0; --today-fg:#161618;
+  --strong:#f1f2f4; --danger:#d6a3a3; --toast:#2a2a2f; --toast-fg:#e4e4e7; --shadow:rgba(0,0,0,.55);
   --rowh:108px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -12,7 +13,7 @@ html,body{height:100%;background:var(--bg);color:var(--text)}
 body{font-family:Pretendard,-apple-system,"Segoe UI","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:auto;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 ::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-thumb{background:#2c2c31;border-radius:4px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
 ::-webkit-scrollbar-track{background:transparent}
 
 /* ── 로그인 ── */
@@ -29,7 +30,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .primary:disabled{opacity:.5}
 .link{color:var(--muted);font-size:13px;padding:8px}
 .link:hover{color:var(--text)}
-.login-err{color:#c9a0a0;font-size:13px;min-height:18px;text-align:center}
+.login-err{color:var(--danger);font-size:13px;min-height:18px;text-align:center}
 
 .app{display:grid;grid-template-columns:330px minmax(0,1fr);height:100vh;min-width:1080px}
 
@@ -52,11 +53,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .note-st{margin-right:2px}
 .note-b{width:26px;height:24px;border-radius:7px;border:1px solid var(--line);background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:800;cursor:pointer;display:grid;place-items:center;padding:0;transition:background .15s,color .15s}
 .note-b:hover{background:var(--pill);color:var(--text)}
-.note-b.on{background:var(--accent);border-color:var(--accent);color:#161618}
+.note-b.on{background:var(--accent);border-color:var(--accent);color:var(--today-fg)}
 .note-box{display:block;width:100%;min-height:140px;background:var(--cell);border:1px solid var(--line);border-radius:12px;padding:12px 13px;color:var(--text);font-size:13.5px;font-weight:400;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;outline:0;cursor:text;-webkit-user-select:text;user-select:text;transition:border-color .15s}
 .note-box:focus{border-color:var(--accent-soft)}
 .note-box:empty::before{content:attr(data-placeholder);color:var(--faint);pointer-events:none}
-.note-box b{font-weight:700;color:#f1f2f4}
+.note-box b{font-weight:700;color:var(--strong)}
 .mhint{display:none;font-size:11.5px;color:var(--faint);margin-top:10px}
 .side-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:var(--faint);padding-top:8px}
 .side-foot button{color:var(--faint);font-size:11px;padding:4px 6px;border-radius:6px}
@@ -117,9 +118,9 @@ main{display:flex;flex-direction:column;min-width:0;overflow:auto}
 .pill.done .cb::after{content:"";width:3px;height:6px;border:solid var(--bg);border-width:0 1.6px 1.6px 0;transform:translateY(-1px) rotate(45deg)}
 .pill.ghost{background:transparent;border:1px dashed var(--line2)}
 .pill.ghost>*{visibility:hidden}
-.pill.lifted{background:var(--pill-hover);border-color:var(--accent-soft);box-shadow:0 12px 30px rgba(0,0,0,.6);transform:rotate(-2deg)}
+.pill.lifted{background:var(--pill-hover);border-color:var(--accent-soft);box-shadow:0 12px 30px var(--shadow);transform:rotate(-2deg)}
 .pill.floating{position:fixed;z-index:1000;pointer-events:none;margin:0}
-.ins-line{position:fixed;z-index:999;height:2px;border-radius:2px;background:var(--accent);pointer-events:none;box-shadow:0 0 0 2px rgba(170,178,190,.18)}
+.ins-line{position:fixed;z-index:999;height:2px;border-radius:2px;background:var(--accent);pointer-events:none;box-shadow:0 0 0 2px var(--accent-soft)}
 .ins-line[hidden]{display:none}
 body.dragging,body.dragging *{cursor:grabbing!important}
 
@@ -146,7 +147,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 #addForm:focus-within + .addhint{opacity:1}
 @media (hover:none){ .addhint{display:none} }
 
-.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,16px);background:#2a2a2f;border:1px solid var(--line2);color:var(--text);padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:2000;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,16px);background:var(--toast);border:1px solid var(--line2);color:var(--toast-fg);padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:2000;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ── 터치 기기: 마우스 올리기 대신 버튼 항상 표시 ── */
@@ -217,18 +218,21 @@ body.readonly .note-box:empty::before{content:"노트가 비어 있어요"}
 .theme-btn{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;border:1px solid var(--line)}
 .theme-btn:hover{background:var(--pill)}
 .theme-btn i{width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--accent-soft)}
-.theme-pop{position:absolute;right:0;top:38px;z-index:1500;width:236px;padding:12px;border-radius:14px;background:var(--side);border:1px solid var(--line2);box-shadow:0 18px 40px rgba(0,0,0,.55)}
+.theme-pop{position:absolute;right:0;top:38px;z-index:1500;width:262px;padding:12px;border-radius:14px;background:var(--side);border:1px solid var(--line2);box-shadow:0 18px 40px var(--shadow)}
 .tp-h{font-size:12px;font-weight:600;color:var(--muted);margin:0 2px 8px}
 .tp-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
 .tp{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:8px;font-size:12.5px;color:var(--muted);text-align:left}
 .tp:hover{background:var(--pill);color:var(--text)}
 .tp.on{background:var(--pill);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent-soft)}
 .tp i{width:14px;height:14px;border-radius:50%;flex:none}
+.tp i.sq{border-radius:4px;box-shadow:inset 0 0 0 1px var(--line2)}
+.tp-bg{grid-template-columns:repeat(3,1fr);margin-bottom:12px}
+.tp-bg .tp{padding:0 6px;gap:6px}
 
 /* ── ☰ 메뉴 창 ── */
 .menu-wrap{position:fixed;inset:0;z-index:1800}
 .menu-dim{position:absolute;inset:0;background:rgba(0,0,0,.5)}
-.menu{position:absolute;left:0;top:0;bottom:0;width:min(340px,88vw);background:var(--side);border-right:1px solid var(--line2);display:flex;flex-direction:column;box-shadow:12px 0 40px rgba(0,0,0,.45);padding-top:env(safe-area-inset-top)}
+.menu{position:absolute;left:0;top:0;bottom:0;width:min(340px,88vw);background:var(--side);border-right:1px solid var(--line2);display:flex;flex-direction:column;box-shadow:12px 0 40px var(--shadow);padding-top:env(safe-area-inset-top)}
 .menu-h{display:flex;align-items:center;justify-content:space-between;padding:20px 18px 12px;font-size:16px}
 .menu-h button{width:32px;height:32px;border-radius:8px;font-size:20px;color:var(--muted)}
 .menu-h button:hover{background:var(--pill);color:var(--text)}
@@ -249,7 +253,7 @@ body.readonly .note-box:empty::before{content:"노트가 비어 있어요"}
 .mb.ghost{color:var(--muted);border:1px solid var(--line2)}
 .mb.ghost:hover{color:var(--text);background:var(--pill-hover)}
 .menu-empty,.menu-err{font-size:12.5px;color:var(--faint);padding:6px 10px}
-.menu-err{color:#d6a3a3}
+.menu-err{color:var(--danger)}
 .menu-foot{margin-top:18px;font-size:11.5px;color:var(--faint);padding:0 8px;line-height:1.5}
 
 @media (max-width:760px){

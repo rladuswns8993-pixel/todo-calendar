@@ -532,6 +532,7 @@ document.addEventListener('click', e => {
     else if (a === 'clear' && write){ if (confirm('모든 할 일을 지울까요? 되돌릴 수 없어요.')) backend.clear(); }
     else if (a === 'theme') toggleThemePop();
     else if (a === 'theme-pick') pickTheme(actEl.dataset.theme);
+    else if (a === 'bg-pick') pickBg(actEl.dataset.bg);
     else if (a === 'menu') openMenu();
     else if (a === 'menu-close') closeMenu();
     else if (a === 'view'){ backend.view(actEl.dataset.uid); closeMenu(); }
@@ -857,7 +858,7 @@ addEventListener('online', () => { if (syncState === 'offline') syncState = 'con
 addEventListener('offline', () => { if (syncState !== 'local') syncState = 'offline'; requestRender(); });
 
 /* ════════ 색상 테마 (10가지) ════════
-   배경은 차분한 어두운 톤을 유지하고, 색 계열만 살짝 입혀요. 사람마다 따로 저장돼요. */
+   배경(어둡게·흰색·연한 색)과 색 계열을 고를 수 있어요. 사람마다 따로 저장돼요. */
 const THEME_KEY = 'todo-calendar-theme';
 const THEMES = [
   { id: 'graphite', name: '그라파이트', h: 225, s: 12, bs: 4 },
@@ -871,31 +872,65 @@ const THEMES = [
   { id: 'green',    name: '그린',       h: 140, s: 38, bs: 9 },
   { id: 'teal',     name: '틸',         h: 176, s: 46, bs: 11 },
 ];
-let themeId = 'graphite';
-function themeVars(t){
+let themeId = 'graphite', bgId = 'dark';
+/* 배경 3가지: 어둡게 · 흰색 · 연한 색(고른 색 계열이 살짝 비치는 밝은 배경) */
+const BGS = [
+  { id: 'dark',  name: '어둡게' },
+  { id: 'white', name: '흰색' },
+  { id: 'soft',  name: '연한 색' },
+];
+function themeVars(t, bg){
   const { h, s, bs } = t, hs = (sat, l, a) => a == null ? `hsl(${h} ${sat}% ${l}%)` : `hsl(${h} ${sat}% ${l}% / ${a})`;
-  return {
+  if (bg === 'dark') return {
     '--bg': hs(bs, 9), '--side': hs(bs + 1, 7.5), '--cell': hs(bs, 11.8), '--cell-hover': hs(bs + 1, 13.6), '--cell-out': hs(bs, 9.8),
     '--line': hs(bs, 16.4), '--line2': hs(bs, 24.5), '--pill': hs(bs + 1, 17.4), '--pill-hover': hs(bs + 1, 21), '--pill-done': hs(bs, 13),
     '--accent': hs(s, 71), '--accent-soft': hs(s, 71, .38), '--drop': hs(bs + 8, 15.5),
     '--today-bg': hs(Math.round(s * .75), 86), '--today-fg': hs(bs, 9),
+    '--text': '#e4e4e7', '--muted': '#8c8c94', '--faint': '#5d5d65', '--strong': '#f1f2f4',
+    '--danger': '#d6a3a3', '--toast': '#2a2a2f', '--toast-fg': '#e4e4e7', '--shadow': 'rgba(0,0,0,.55)', '--scheme': 'dark',
+  };
+  // 밝은 배경: 흰색은 거의 무채색, 연한 색은 고른 색 계열을 조금 더 입혀요
+  const soft = bg === 'soft', tint = soft ? Math.min(bs * 3 + 10, 45) : Math.round(bs * 1.5);
+  // 흰색: 흰 바탕 위에 아주 옅은 회색 칸 / 연한 색: 옅게 물든 바탕 위에 밝은 칸
+  const L = soft
+    ? { bg: 95, side: 93, cell: 98.5, hover: 97, out: 96, line: 88, line2: 80, pill: 92, pillH: 88.5, done: 95.5 }
+    : { bg: 100, side: 98, cell: 97, hover: 94.5, out: 98.6, line: 90, line2: 82, pill: 91.5, pillH: 87.5, done: 94 };
+  const as = Math.max(s, 18);
+  return {
+    '--bg': hs(tint, L.bg), '--side': hs(tint, L.side), '--cell': hs(tint, L.cell), '--cell-hover': hs(tint + 6, L.hover), '--cell-out': hs(tint, L.out),
+    '--line': hs(tint, L.line), '--line2': hs(tint, L.line2), '--pill': hs(tint + 8, L.pill), '--pill-hover': hs(tint + 10, L.pillH), '--pill-done': hs(tint, L.done),
+    '--accent': hs(as, 44), '--accent-soft': hs(as, 44, .35), '--drop': hs(as, 92),
+    '--today-bg': hs(Math.round(Math.max(s, 14) * .8), 30), '--today-fg': '#ffffff',
+    '--text': hs(Math.min(bs, 14), 13), '--muted': hs(Math.min(bs, 10), 42), '--faint': hs(Math.min(bs, 8), 63), '--strong': hs(Math.min(bs, 14), 5),
+    '--danger': '#b4474a', '--toast': hs(Math.min(bs, 14), 16), '--toast-fg': '#f4f4f5', '--shadow': 'rgba(20,22,40,.16)', '--scheme': 'light',
   };
 }
-function applyTheme(id, fromServer){
-  const t = THEMES.find(x => x.id === id) || THEMES[0];
-  themeId = t.id;
-  const root = document.documentElement;
-  Object.entries(themeVars(t)).forEach(([k, v]) => root.style.setProperty(k, v));
+function applyTheme(value, fromServer){
+  const [cid, bid] = String(value || '').split('.');
+  const t = THEMES.find(x => x.id === cid) || THEMES[0];
+  const b = BGS.find(x => x.id === bid) || BGS[0];
+  themeId = t.id; bgId = b.id;
+  const root = document.documentElement, vars = themeVars(t, b.id);
+  Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
+  root.style.colorScheme = vars['--scheme'];
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || '#161618';
-  try { localStorage.setItem(THEME_KEY, t.id); } catch (e) {}
+  try { localStorage.setItem(THEME_KEY, themeValue()); } catch (e) {}
   if (!$('themePop').hidden) renderThemePop();
   return t;
 }
+// 저장 형식: "blue" (어두운 배경) 또는 "blue.white" — 보안 규칙(20자 이하)을 바꾸지 않아도 돼요
+function themeValue(){ return bgId === 'dark' ? themeId : `${themeId}.${bgId}`; }
 function renderThemePop(){
-  $('themePop').innerHTML = `<div class="tp-h">색상</div><div class="tp-grid">`
+  const cur = THEMES.find(x => x.id === themeId) || THEMES[0];
+  const sw = t => bgId === 'dark' ? `hsl(${t.h} ${t.s}% 71%)` : `hsl(${t.h} ${Math.max(t.s, 18)}% 44%)`;
+  const bgSw = { dark: '#1d1d20', white: '#ffffff', soft: `hsl(${cur.h} ${Math.min(cur.bs * 3 + 10, 45)}% 92%)` };
+  $('themePop').innerHTML = `<div class="tp-h">배경</div><div class="tp-grid tp-bg">`
+    + BGS.map(b => `<button class="tp${b.id === bgId ? ' on' : ''}" data-act="bg-pick" data-bg="${b.id}" title="${b.name}">`
+      + `<i class="sq" style="background:${bgSw[b.id]}"></i><span>${b.name}</span></button>`).join('')
+    + `</div><div class="tp-h">색상</div><div class="tp-grid">`
     + THEMES.map(t => `<button class="tp${t.id === themeId ? ' on' : ''}" data-act="theme-pick" data-theme="${t.id}" title="${t.name}">`
-      + `<i style="background:hsl(${t.h} ${t.s}% 71%)"></i><span>${t.name}</span></button>`).join('')
+      + `<i style="background:${sw(t)}"></i><span>${t.name}</span></button>`).join('')
     + `</div>`;
 }
 function toggleThemePop(){
@@ -904,8 +939,12 @@ function toggleThemePop(){
   p.hidden = !p.hidden;
 }
 function pickTheme(id){
-  const t = applyTheme(id);
-  if (backend && backend.saveTheme) backend.saveTheme(t.id);
+  applyTheme(`${id}.${bgId}`);
+  if (backend && backend.saveTheme) backend.saveTheme(themeValue());
+}
+function pickBg(id){
+  applyTheme(`${themeId}.${id}`);
+  if (backend && backend.saveTheme) backend.saveTheme(themeValue());
 }
 try { applyTheme(localStorage.getItem(THEME_KEY) || 'graphite'); } catch (e) { applyTheme('graphite'); }
 
