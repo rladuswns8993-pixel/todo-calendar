@@ -235,7 +235,7 @@ body.readonly .note-box:empty::before{content:"노트가 비어 있어요"}
 .tp.on{background:var(--pill);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent-soft)}
 .tp i{width:14px;height:14px;border-radius:50%;flex:none}
 .tp i.sq{border-radius:4px;box-shadow:inset 0 0 0 1px var(--line2)}
-.tp-bg{grid-template-columns:repeat(3,1fr);margin-bottom:12px}
+.tp-bg{grid-template-columns:repeat(2,1fr);margin-bottom:12px}
 .tp-bg .tp{padding:0 6px;gap:6px}
 
 /* ── ☰ 메뉴 창 ── */
@@ -270,4 +270,38 @@ body.readonly .note-box:empty::before{content:"노트가 비어 있어요"}
   body.is-master .bar .menu-btn{display:grid;margin-left:-6px}
   .view-banner{margin:10px 10px 0;font-size:12.5px}
   .theme{margin-left:4px}
+}
+
+/* ── 키티 스킨 (배경 → 키티) : 직접 그린 고양이 · 발바닥 장식 ── */
+:root{
+  --cat:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 56'%3E%3Cg stroke='%238a5a44' stroke-width='2.4' stroke-linejoin='round' fill='%23ffd9b8'%3E%3Cpath d='M9 27 12 4 29 15Z'/%3E%3Cpath d='M55 27 52 4 35 15Z'/%3E%3Cellipse cx='32' cy='33' rx='26' ry='20.5'/%3E%3C/g%3E%3Cpath d='M14 20 15 9.5 23 15ZM50 20 49 9.5 41 15Z' fill='%23ffadc6'/%3E%3Cpath d='M32 14v5M26 15l1.5 4M38 15l-1.5 4' stroke='%23e3a07a' stroke-width='2.4' stroke-linecap='round'/%3E%3Cellipse cx='22' cy='31' rx='2.8' ry='3.4' fill='%235a3644'/%3E%3Cellipse cx='42' cy='31' rx='2.8' ry='3.4' fill='%235a3644'/%3E%3Ccircle cx='23' cy='29.6' r='1' fill='%23fff'/%3E%3Ccircle cx='43' cy='29.6' r='1' fill='%23fff'/%3E%3Cellipse cx='15.5' cy='39' rx='4.6' ry='2.8' fill='%23ff9fbd' opacity='.75'/%3E%3Cellipse cx='48.5' cy='39' rx='4.6' ry='2.8' fill='%23ff9fbd' opacity='.75'/%3E%3Cpath d='M30 36h4l-2 2.4Z' fill='%23f0739f'/%3E%3Cpath d='M28 39.6q2 2.6 4 0q2 2.6 4 0M4 33l9 1.5M4 39l9-1M60 33l-9 1.5M60 39l-9-1' stroke='%235a3644' stroke-width='1.7' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  --paw-p:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23f0739f'%3E%3Cellipse cx='10' cy='13.6' rx='5' ry='4.2'/%3E%3Cellipse cx='4' cy='8.2' rx='1.9' ry='2.4'/%3E%3Cellipse cx='7.9' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='12.1' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='16' cy='8.2' rx='1.9' ry='2.4'/%3E%3C/svg%3E");
+  --paw-w:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23fff'%3E%3Cellipse cx='10' cy='13.6' rx='5' ry='4.2'/%3E%3Cellipse cx='4' cy='8.2' rx='1.9' ry='2.4'/%3E%3Cellipse cx='7.9' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='12.1' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='16' cy='8.2' rx='1.9' ry='2.4'/%3E%3C/svg%3E");
+  --paw-bg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 160' fill='%23fcdde8'%3E%3Cg transform='translate(18 20) rotate(-18 10 10)'%3E%3Cellipse cx='10' cy='13.6' rx='5' ry='4.2'/%3E%3Cellipse cx='4' cy='8.2' rx='1.9' ry='2.4'/%3E%3Cellipse cx='7.9' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='12.1' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='16' cy='8.2' rx='1.9' ry='2.4'/%3E%3C/g%3E%3Cg transform='translate(100 96) rotate(16 10 10)'%3E%3Cellipse cx='10' cy='13.6' rx='5' ry='4.2'/%3E%3Cellipse cx='4' cy='8.2' rx='1.9' ry='2.4'/%3E%3Cellipse cx='7.9' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='12.1' cy='4.6' rx='1.9' ry='2.5'/%3E%3Cellipse cx='16' cy='8.2' rx='1.9' ry='2.4'/%3E%3C/g%3E%3C/svg%3E");
+}
+.tp i.sq.cat{background:var(--cat) center/80% no-repeat}
+.tp-note{font-size:12px;color:var(--muted);padding:2px 4px}
+html[data-skin="kitty"] .bar h1,html[data-skin="kitty"] .side h2,html[data-skin="kitty"] .login h1,
+html[data-skin="kitty"] .sec-h,html[data-skin="kitty"] .dow,html[data-skin="kitty"] .tp-h,html[data-skin="kitty"] .menu-h b{font-family:Jua,Pretendard,sans-serif;font-weight:400}
+html[data-skin="kitty"] .sec-h{font-size:14px}
+html[data-skin="kitty"] main{background-image:var(--paw-bg);background-size:160px}
+html[data-skin="kitty"] .bar h1::before{content:"";display:inline-block;width:36px;height:32px;margin-right:8px;vertical-align:-7px;background:var(--cat) center/contain no-repeat}
+html[data-skin="kitty"] #sideHead{position:relative;padding-right:64px}
+html[data-skin="kitty"] #sideHead::after{content:"";position:absolute;right:0;top:-6px;width:60px;height:53px;background:var(--cat) center/contain no-repeat;transform:rotate(8deg)}
+html[data-skin="kitty"] .sec-h::before{content:"";width:13px;height:13px;flex:none;background:var(--paw-p) center/contain no-repeat}
+html[data-skin="kitty"] .logo{width:72px;height:63px;border-radius:0;background:var(--cat) center/contain no-repeat}
+html[data-skin="kitty"] .logo::after{display:none}
+html[data-skin="kitty"] .cell{border-radius:14px}
+html[data-skin="kitty"] .cell.today{background:#fff0f5}
+html[data-skin="kitty"] .cell.today .dn b{position:relative}
+html[data-skin="kitty"] .cell.today .dn b::before,html[data-skin="kitty"] .cell.today .dn b::after{content:"";position:absolute;top:-4px;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid var(--today-bg)}
+html[data-skin="kitty"] .cell.today .dn b::before{left:0;transform:rotate(-24deg)}
+html[data-skin="kitty"] .cell.today .dn b::after{right:0;transform:rotate(24deg)}
+html[data-skin="kitty"] .pill.done .cb::after{width:9px;height:9px;border:0;transform:none;background:var(--paw-w) center/contain no-repeat}
+html[data-skin="kitty"] .pill.lg.done .cb::after{width:11px;height:11px}
+html[data-skin="kitty"] .theme-btn i{width:24px;height:21px;border-radius:0;box-shadow:none;background:var(--cat) center/contain no-repeat}
+@media (max-width:760px){
+  html[data-skin="kitty"] .bar h1::before{width:28px;height:25px;margin-right:6px;vertical-align:-5px}
+  html[data-skin="kitty"] .cell{border-radius:10px}
+  html[data-skin="kitty"] .cell.today .dn b::before,html[data-skin="kitty"] .cell.today .dn b::after{top:-3px;border-left-width:4px;border-right-width:4px;border-bottom-width:7px}
 }

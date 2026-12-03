@@ -923,8 +923,28 @@ const BGS = [
   { id: 'dark',  name: '어둡게' },
   { id: 'white', name: '흰색' },
   { id: 'soft',  name: '연한 색' },
+  { id: 'kitty', name: '키티' },
 ];
+/* 키티 스킨: 핑크 고정 + 고양이 장식(style.css의 html[data-skin="kitty"]) */
+const KITTY = {
+  '--bg': '#fff4f7', '--side': '#ffe8ef', '--cell': '#ffffff', '--cell-hover': '#fff0f5', '--cell-out': '#fffafc',
+  '--line': '#f8d5e1', '--line2': '#efb8cc', '--pill': '#ffe1eb', '--pill-hover': '#ffd2e1', '--pill-done': '#fff0f4',
+  '--accent': '#f0739f', '--accent-soft': 'rgba(240,115,159,.38)', '--drop': '#ffdbe7',
+  '--today-bg': '#f0739f', '--today-fg': '#ffffff',
+  '--text': '#5a3644', '--muted': '#a5788a', '--faint': '#cfa5b5', '--strong': '#3d1f2b',
+  '--danger': '#c8405a', '--toast': '#f0739f', '--toast-fg': '#ffffff', '--shadow': 'rgba(214,90,130,.2)', '--imp': '#e0202a', '--scheme': 'light',
+};
+// 귀여운 글꼴(Jua, SIL OFL)은 키티 스킨일 때만 불러와요 — 버전 고정 + 무결성(SRI) 검사
+function loadKittyFont(){
+  if (document.getElementById('kittyFont')) return;
+  const l = document.createElement('link');
+  l.id = 'kittyFont'; l.rel = 'stylesheet'; l.crossOrigin = 'anonymous';
+  l.integrity = 'sha384-7AayDG4btXsUmipUjcS7vE7vmEse8Y4c5JRTs539iJbTUxW1bTBc8ykVjO0P0wQ8';
+  l.href = 'https://cdn.jsdelivr.net/npm/@fontsource/jua@5.2.5/400.css';
+  document.head.appendChild(l);
+}
 function themeVars(t, bg){
+  if (bg === 'kitty') return KITTY;
   const { h, s, bs } = t, hs = (sat, l, a) => a == null ? `hsl(${h} ${sat}% ${l}%)` : `hsl(${h} ${sat}% ${l}% / ${a})`;
   if (bg === 'dark') return {
     '--bg': hs(bs, 9), '--side': hs(bs + 1, 7.5), '--cell': hs(bs, 11.8), '--cell-hover': hs(bs + 1, 13.6), '--cell-out': hs(bs, 9.8),
@@ -958,6 +978,8 @@ function applyTheme(value, fromServer){
   const root = document.documentElement, vars = themeVars(t, b.id);
   Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
   root.style.colorScheme = vars['--scheme'];
+  root.dataset.skin = b.id;
+  if (b.id === 'kitty') loadKittyFont();
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || '#161618';
   try { localStorage.setItem(THEME_KEY, themeValue()); } catch (e) {}
@@ -969,14 +991,16 @@ function themeValue(){ return bgId === 'dark' ? themeId : `${themeId}.${bgId}`; 
 function renderThemePop(){
   const cur = THEMES.find(x => x.id === themeId) || THEMES[0];
   const sw = t => bgId === 'dark' ? `hsl(${t.h} ${t.s}% 71%)` : `hsl(${t.h} ${Math.max(t.s, 18)}% 44%)`;
-  const bgSw = { dark: '#1d1d20', white: '#ffffff', soft: `hsl(${cur.h} ${Math.min(cur.bs * 3 + 10, 45)}% 92%)` };
+  const bgSw = { dark: '#1d1d20', white: '#ffffff', soft: `hsl(${cur.h} ${Math.min(cur.bs * 3 + 10, 45)}% 92%)`, kitty: '#ffd2e1' };
   $('themePop').innerHTML = `<div class="tp-h">배경</div><div class="tp-grid tp-bg">`
     + BGS.map(b => `<button class="tp${b.id === bgId ? ' on' : ''}" data-act="bg-pick" data-bg="${b.id}" title="${b.name}">`
-      + `<i class="sq" style="background:${bgSw[b.id]}"></i><span>${b.name}</span></button>`).join('')
-    + `</div><div class="tp-h">색상</div><div class="tp-grid">`
-    + THEMES.map(t => `<button class="tp${t.id === themeId ? ' on' : ''}" data-act="theme-pick" data-theme="${t.id}" title="${t.name}">`
-      + `<i style="background:${sw(t)}"></i><span>${t.name}</span></button>`).join('')
-    + `</div>`;
+      + `<i class="sq${b.id === 'kitty' ? ' cat' : ''}" style="background-color:${bgSw[b.id]}"></i><span>${b.name}</span></button>`).join('')
+    + (bgId === 'kitty'
+      ? `</div><div class="tp-note">키티 배경은 핑크 색상으로 고정돼요</div>`
+      : `</div><div class="tp-h">색상</div><div class="tp-grid">`
+        + THEMES.map(t => `<button class="tp${t.id === themeId ? ' on' : ''}" data-act="theme-pick" data-theme="${t.id}" title="${t.name}">`
+          + `<i style="background:${sw(t)}"></i><span>${t.name}</span></button>`).join('')
+        + `</div>`);
 }
 function toggleThemePop(){
   const p = $('themePop');
