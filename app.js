@@ -1,4 +1,5 @@
-import { firebaseConfig, MASTER_UID } from './firebase-config.js';
+import { firebaseConfig, MASTER_UID, GOOGLE_CLIENT_ID } from './firebase-config.js';
+import { createGcal } from './gcal.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const LOCAL_KEY = 'todo-calendar-local-v1';
@@ -53,6 +54,8 @@ let syncState = 'connecting';
 let backend = null;
 let editing = false, dirty = false, drag = null, suppressClick = false;
 let readOnly = false, isMaster = false, team = [], teamError = '', signupName = '';
+// 구글 캘린더로 보내기 (마스터 본인 할 일만)
+const gcal = createGcal({ clientId: GOOGLE_CLIENT_ID, onChange: () => { renderMenu(); requestRender(); } });
 
 const SYNC_LABEL = {
   local: '이 기기에만 저장 중',
@@ -151,6 +154,7 @@ async function firebaseBackend(){
         : snap.metadata.hasPendingWrites ? 'pending'
         : snap.metadata.fromCache ? 'connecting' : 'ok';
       if (mine) { serverSynced = !snap.metadata.fromCache; ensureDaily(); }
+      if (mine && isMaster && !snap.metadata.fromCache) gcal.setTasks(tasks.slice());
       requestRender();
     }, e => {
       console.error(e);
@@ -269,12 +273,13 @@ async function firebaseBackend(){
     memberUnsub = off(memberUnsub); teamUnsub = off(teamUnsub);
     clearTimeout(teamRetry); clearTimeout(memberRetry);
     seenPending = null; joinError = '';
-    team = []; teamError = ''; setMaster(false); closeMenu();
+    team = []; teamError = ''; setMaster(false); closeMenu(); gcal.setUser(null);
     if (!user){ me = null; showScreen('login'); return; }
     me = user;
 
     if (user.uid === MASTER_UID){
       setMaster(true);
+      gcal.setUser(user.uid);
       startApp();
       watchTeam();
       return;
@@ -447,8 +452,33 @@ function renderMenu(){
     h += `<div class="menu-sec">막힌 계정 <em>${blocked.length}</em></div>`;
     h += blocked.sort(byName).map(m => row(m, btn(m.uid, 'approved', '다시 승인', 'ghost'))).join('');
   }
+  h += gcalMenuHTML();
   h += `<p class="menu-foot">팀원은 자기 캘린더만 볼 수 있어요. 팀원 캘린더는 보기만 할 수 있어요.</p>`;
   $('menuBody').innerHTML = h;
+}
+
+/* ☰ 메뉴의 구글 캘린더 칸 (내 할 일만 보내요) */
+function gcalMenuHTML(){
+  const s = gcal.status();
+  const b = (act, label, cls = 'ghost') => `<button class="mb ${cls}" data-act="${act}">${label}</button>`;
+  const hm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  let msg, btns = '';
+  if (!s.configured) msg = '구글 클라우드 연결 설정이 아직 없어요.';
+  else if (!s.linked){ msg = '내 할 일만 구글 캘린더의 "투두 캘린더"로 보내요. 팀원 할 일은 보내지 않아요.'; btns = b('gcal-connect', '연결하기', 'pri'); }
+  else if (s.running || s.connecting) msg = '구글 캘린더로 보내는 중…';
+  else if (s.ready){ msg = s.lastSync ? `연결됨 · ${hm(s.lastSync)}에 보냈어요` : '연결됨'; btns = b('gcal-sync', '지금 보내기') + b('gcal-off', '연결 끊기'); }
+  else { msg = '연결이 잠시 끊겼어요. 다시 연결하면 이어서 보내요.'; btns = b('gcal-connect', '다시 연결', 'pri') + b('gcal-off', '연결 끊기'); }
+  return `<div class="menu-sec">구글 캘린더</div><div class="gc"><p class="gc-msg">${esc(msg)}</p>`
+    + (s.error ? `<p class="menu-err">${esc(s.error)}</p>` : '')
+    + (btns ? `<span class="mi-btns">${btns}</span>` : '') + `</div>`;
+}
+/* 사이드 아래: 연결이 끊겼을 때만 다시 연결 버튼 (마스터) */
+function gcalFootHTML(){
+  const s = gcal.status();
+  if (!isMaster || !s.enabled || !s.configured || !s.linked) return '';
+  if (s.running || s.connecting) return `<span class="gc-foot">구글 보내는 중…</span>`;
+  if (!s.ready) return `<button data-act="gcal-connect" class="gc-foot-btn" title="구글 캘린더로 다시 보내기">구글 캘린더 다시 연결</button>`;
+  return '';
 }
 
 /* ════════ 렌더 ════════ */
@@ -539,7 +569,7 @@ function renderSide(){
     ? late.map(x => pillHTML(x, { lg: 1, tag: md(x.date), actions: imp(x) + `<button class="act" data-act="to-today" title="오늘로 옮기기">오늘로</button>` })).join('')
     : `<div class="empty">밀린 일이 없어요</div>`;
   $('sideFoot').innerHTML = `<span class="sync s-${syncState}">${SYNC_LABEL[syncState]}</span>`
-    + `<span>${backend && backend.signOut ? `<button data-act="logout">로그아웃</button>` : ''}<button data-act="clear">모두 지우기</button></span>`;
+    + `<span>${gcalFootHTML()}${backend && backend.signOut ? `<button data-act="logout">로그아웃</button>` : ''}<button data-act="clear">모두 지우기</button></span>`;
 }
 
 function select(date, focusInput){
@@ -582,6 +612,9 @@ document.addEventListener('click', e => {
     else if (a === 'menu-close') closeMenu();
     else if (a === 'view'){ backend.view(actEl.dataset.uid); closeMenu(); }
     else if (a === 'view-me'){ backend.viewMe(); closeMenu(); }
+    else if (a === 'gcal-connect') gcal.connect();
+    else if (a === 'gcal-sync') gcal.syncNow();
+    else if (a === 'gcal-off'){ if (confirm('구글 캘린더로 보내기를 멈출까요? 이미 보낸 일정과 "투두 캘린더"는 구글 캘린더에 남아 있어요.')) gcal.disconnect(); }
     else if (a === 'member-status'){
       const m = team.find(x => x.uid === actEl.dataset.uid), st = actEl.dataset.status;
       const label = m ? (m.name || m.email) : '이 계정';
@@ -1001,7 +1034,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 const devLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('local');
 const configured = !devLocal && firebaseConfig && firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('YOUR');
 // 개발용(내 PC ?local 에서만): 화면 점검용 손잡이
-if (devLocal) window.__dev = { dailyMissing, setMaster, setReadOnly, renderMenu, showWait, showScreen, setTeam: t => { team = t; renderMenu(); } };
+if (devLocal) window.__dev = { gcal, gcalMenuHTML, dailyMissing, setMaster, setReadOnly, renderMenu, showWait, showScreen, setTeam: t => { team = t; renderMenu(); } };
 (async () => {
   if (!configured){ backend = localBackend(); showScreen('app'); return; }
   try { backend = await firebaseBackend(); }

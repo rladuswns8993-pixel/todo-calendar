@@ -13,3 +13,7 @@ export const firebaseConfig = {
 // 마스터(관리자) 계정의 사용자 UID — Firebase 콘솔 → Authentication → 사용자 목록의 "사용자 UID"와 같아야 해요.
 // 화면에서 ☰ 메뉴를 보여줄지 정하는 데만 쓰고, 실제 권한은 firestore.rules 의 같은 값이 지켜요.
 export const MASTER_UID = "tLc8qoEzcTSxD11PR3TcvtmTdbs2";
+
+// 구글 캘린더로 보내기용 "OAuth 클라이언트 ID" — Google Cloud 콘솔 → API 및 서비스 → 사용자 인증 정보에서 만든 웹 클라이언트 ID예요.
+// 이것도 비밀번호가 아니라 공개돼도 되는 앱 식별 값이에요. 비어 있으면 구글 캘린더 기능은 꺼져 있어요.
+export const GOOGLE_CLIENT_ID = "";
